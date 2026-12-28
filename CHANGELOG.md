@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.5.14](https://github.com/wyattjoh/ims/compare/v1.5.13...v1.5.14) (2026-12-28)
+
+
+### Tests
+
+* **image:** cover out of range palette index in TIFF sources ([6482023](https://github.com/wyattjoh/ims/commit/6482023b1c73abd66c828cd31f13ea8bc498023f))
+
 ## [1.5.13](https://github.com/wyattjoh/ims/compare/v1.5.12...v1.5.13) (2026-11-13)
 
 
