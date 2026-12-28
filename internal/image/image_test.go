@@ -3,6 +3,7 @@ package image_test
 import (
 	"bytes"
 	"context"
+	"encoding/binary"
 	"errors"
 	"image"
 	"image/color"
@@ -74,6 +75,70 @@ func TestProcess(t *testing.T) {
 				}
 			})
 		}
+	}
+}
+
+// palettedTIFF encodes a 1x1 TIFF with a two color palette whose only pixel
+// uses the given palette index.
+func palettedTIFF(t *testing.T, index byte) []byte {
+	t.Helper()
+	const (
+		typeShort  = 3
+		typeLong   = 4
+		entryCount = 9
+		pixOffset  = 8
+		ifdOffset  = 10
+		mapOffset  = ifdOffset + 2 + entryCount*12 + 4
+	)
+	type entry struct {
+		Tag, Type    uint16
+		Count, Value uint32
+	}
+	var buf bytes.Buffer
+	for _, v := range []any{
+		[]byte("II*\x00"), uint32(ifdOffset),
+		[]byte{index, 0},
+		uint16(entryCount),
+		[]entry{
+			{256, typeShort, 1, 1},         // ImageWidth
+			{257, typeShort, 1, 1},         // ImageLength
+			{258, typeShort, 1, 8},         // BitsPerSample
+			{259, typeShort, 1, 1},         // Compression: none
+			{262, typeShort, 1, 3},         // PhotometricInterpretation: paletted
+			{273, typeLong, 1, pixOffset},  // StripOffsets
+			{278, typeShort, 1, 1},         // RowsPerStrip
+			{279, typeLong, 1, 1},          // StripByteCounts
+			{320, typeShort, 6, mapOffset}, // ColorMap
+		},
+		uint32(0),
+		[]uint16{0, 0xffff, 0, 0xffff, 0, 0xffff},
+	} {
+		if err := binary.Write(&buf, binary.LittleEndian, v); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return buf.Bytes()
+}
+
+// An out of range palette index panics inside a goroutine started by imaging
+// (CVE-2023-36308), which would crash the server, so decoding must reject it.
+func TestProcessPalettedTIFF(t *testing.T) {
+	for _, tt := range []struct {
+		name    string
+		index   byte
+		wantErr bool
+	}{
+		{"valid index", 1, false},
+		{"out of range index", 255, true},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			r := httptest.NewRequest(http.MethodGet, "/image?orient=h&format=png", nil)
+			w := httptest.NewRecorder()
+			err := imsimage.Process(r.Context(), 0, bytes.NewReader(palettedTIFF(t, tt.index)), w, r)
+			if (err != nil) != tt.wantErr {
+				t.Fatalf("error = %v, want error %t", err, tt.wantErr)
+			}
+		})
 	}
 }
 
